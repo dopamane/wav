@@ -24,6 +24,7 @@ library
   exposed-modules:  Data.Wav
   build-depends:
     base < 5,
+    binary,
     bytestring,
     rap
 
