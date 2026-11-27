@@ -1,11 +1,11 @@
 module Data.Wav (Wav, getWav, putWav, Chunk(..)) where
 
 import Control.Applicative
-import Control.Monad
 import Data.Binary
 import Data.Binary.Get
 import Data.Binary.Put
 import Data.ByteString.Lazy (ByteString)
+import qualified Data.ByteString.Lazy as BS
 import Data.Rap
 
 type Wav = [Chunk]
@@ -13,8 +13,8 @@ type Wav = [Chunk]
 getWav :: Get Wav
 getWav = mapM getChunk =<< getRap
 
-putWav :: Wav -> Put
-putWav = putRap . map rap
+putWav :: Wav -> Either String Put
+putWav = fmap putRap . mapM riff
 
 data Chunk
   = Hdr Wav
@@ -24,7 +24,7 @@ data Chunk
       Word32 -- ^ sample rate
       Word32 -- ^ avg bytes per sec
       Word16 -- ^ block align
-      (Maybe (Word16, ByteString)) -- ^ extra format bytes
+      (Maybe ByteString) -- ^ extra format bytes
   | Dat ByteString
   | Chk String ByteString
   | Lst String String Wav
@@ -41,22 +41,22 @@ getChunk r = case r of
 
 getFmt :: Get Chunk
 getFmt =  Fmt <$> getWord16le <*> getWord16le <*> getWord32le <*> getWord32le
-  <*> getWord16le <*> optional getExtra
-  where
-    getExtra = do
-      l <- getWord16le
-      (,) l <$> getLazyByteString (fromIntegral l)
+  <*> getWord16le <*> optional (getLazyByteString . fromIntegral =<< getWord16le)
 
-rap :: Chunk -> Riff
-rap c = case c of
-  Hdr cs -> Stanza "RIFF" "WAVE" $ map rap cs
-  Fmt ccode nchans sr avgbs balign extM -> Verse "fmt " $ runPut $ do
-    putWord16le ccode
-    putWord16le nchans
-    putWord32le sr
-    putWord32le avgbs
-    putWord16le balign
-    forM_ extM $ \(l, bs) -> putWord16le l <> putLazyByteString bs
-  Dat bs -> Verse "data" bs
-  Chk n bs -> Verse n bs
-  Lst n ty cs -> Stanza n ty $ map rap cs
+riff :: Chunk -> Either String Riff
+riff c = case c of
+  Hdr cs -> Stanza "RIFF" "WAVE" <$> mapM riff cs
+  Fmt ccode nchans sr avgbs balign extM ->
+    let l = maybe 0 BS.length extM
+    in if l > fromIntegral (maxBound :: Word16)
+         then Left $ "extra format bytes too long: " ++ show l
+         else Right $ Verse "fmt " $ runPut $ do
+           putWord16le ccode
+           putWord16le nchans
+           putWord32le sr
+           putWord32le avgbs
+           putWord16le balign
+           maybe mempty (mappend (putWord16le $ fromIntegral l) . putLazyByteString) extM
+  Dat bs -> Right $ Verse "data" bs
+  Chk n bs -> Right $ Verse n bs
+  Lst n ty cs -> Stanza n ty <$> mapM riff cs
