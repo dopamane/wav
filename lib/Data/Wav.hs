@@ -57,6 +57,12 @@ riff c = case c of
            putWord32le avgbs
            putWord16le balign
            maybe mempty (mappend (putWord16le $ fromIntegral l) . putLazyByteString) extM
-  Dat bs -> Right $ Verse "data" bs
-  Chk n bs -> Right $ Verse n bs
+  Dat bs
+    | BS.length bs > fromIntegral (maxBound :: Word32) ->
+      Left $ "data bytes too long: " ++ show (BS.length bs)
+    | otherwise -> Right $ Verse "data" bs
+  Chk n bs
+    | BS.length bs > fromIntegral (maxBound :: Word32) ->
+      Left $ "chunk bytes too long: " ++ show (BS.length bs)
+    | otherwise -> Right $ Verse n bs
   Lst n ty cs -> Stanza n ty <$> mapM riff cs
