@@ -59,7 +59,7 @@ toRapChunk w = case w of
   Fmt ccode nchans sr avgbs balign extM ->
     let l = maybe 0 BS.length extM
     in if l > fromIntegral (maxBound :: Word16)
-         then Left $ "extra format: length > Word16"
+         then Left "extra format: length > Word16"
          else Right $ Verse "fmt " $ runPut $ do
            putWord16le ccode
            putWord16le nchans
