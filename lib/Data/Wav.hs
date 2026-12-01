@@ -19,6 +19,7 @@ data Wav
       Word32 -- ^ sample rate
       Word32 -- ^ avg bytes per sec
       Word16 -- ^ block align
+      Word16 -- ^ bits per sample
       (Maybe ByteString) -- ^ extra format bytes
   | Dat ByteString
   | Chk String ByteString
@@ -44,8 +45,9 @@ fromRiffWave r = Left $ "must begin with RIFF WAVE but got " ++ case r of
   Verse n _ -> n
 
 getFmt :: Get Wav
-getFmt =  Fmt <$> getWord16le <*> getWord16le <*> getWord32le <*> getWord32le
-  <*> getWord16le <*> optional (getLazyByteString . fromIntegral =<< getWord16le)
+getFmt = Fmt <$> getWord16le <*> getWord16le <*> getWord32le <*> getWord32le
+  <*> getWord16le <*> getWord16le
+  <*> optional (getLazyByteString . fromIntegral =<< getWord16le)
 
 -- | compile wav to riff
 toRap :: Wav -> Either String Rap
@@ -56,7 +58,7 @@ toRap c = case c of
 toRapChunk :: Wav -> Either String Rap
 toRapChunk w = case w of
   Wav{} -> Left "unexpected chunk: only one Wav allowed"
-  Fmt ccode nchans sr avgbs balign extM ->
+  Fmt ccode nchans sr avgbs balign bps extM ->
     let l = maybe 0 BS.length extM
     in if l > fromIntegral (maxBound :: Word16)
          then Left "extra format: length > Word16"
@@ -66,6 +68,7 @@ toRapChunk w = case w of
            putWord32le sr
            putWord32le avgbs
            putWord16le balign
+           putWord16le bps
            maybe mempty (mappend (putWord16le $ fromIntegral l) . putLazyByteString) extM
   Dat bs -> Right $ Verse "data" bs
   Chk n bs -> Right $ Verse n bs
