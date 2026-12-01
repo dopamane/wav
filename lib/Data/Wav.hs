@@ -1,7 +1,7 @@
-module Data.Wav (Wav(..), getWav, putWav) where
+-- | wav file format
+module Data.Wav (Wav(..), toWav, fromWav) where
 
 import Control.Applicative
-import Control.Monad
 import Data.Binary
 import Data.Binary.Get
 import Data.Binary.Put
@@ -9,6 +9,7 @@ import Data.ByteString.Lazy (ByteString)
 import qualified Data.ByteString.Lazy as BS
 import Data.Rap
 
+-- | wav language
 data Wav
   = Wav [Wav]
   | Fmt
@@ -23,16 +24,11 @@ data Wav
   | Lst String String [Wav]
   deriving (Eq, Read, Show)
 
-getWav :: Get Wav
-getWav = either fail return . unrap =<< getRap
-
-putWav :: Wav -> Either String Put
-putWav = putRap <=< rap
-
-unrap :: Rap -> Either String Wav
-unrap r = case r of
-  Stanza "RIFF" "WAVE" rs -> Wav <$> mapM unrap rs
-  Stanza n t rs -> Lst n t <$> mapM unrap rs
+-- | decompile riff to wav
+toWav :: Rap -> Either String Wav
+toWav r = case r of
+  Stanza "RIFF" "WAVE" rs -> Wav <$> mapM toWav rs
+  Stanza n t rs -> Lst n t <$> mapM toWav rs
   Verse "fmt " bs -> either (Left . ("getFmt: " ++) . show) (\(_,_,f) -> Right f) $
     runGetOrFail getFmt bs
   Verse "data" bs -> Right $ Dat bs
@@ -42,9 +38,10 @@ getFmt :: Get Wav
 getFmt =  Fmt <$> getWord16le <*> getWord16le <*> getWord32le <*> getWord32le
   <*> getWord16le <*> optional (getLazyByteString . fromIntegral =<< getWord16le)
 
-rap :: Wav -> Either String Rap
-rap c = case c of
-  Wav cs -> Stanza "RIFF" "WAVE" <$> mapM rap cs
+-- | compile wav to riff
+fromWav :: Wav -> Either String Rap
+fromWav c = case c of
+  Wav cs -> Stanza "RIFF" "WAVE" <$> mapM fromWav cs
   Fmt ccode nchans sr avgbs balign extM ->
     let l = maybe 0 BS.length extM
     in if l > fromIntegral (maxBound :: Word16)
@@ -58,4 +55,4 @@ rap c = case c of
            maybe mempty (mappend (putWord16le $ fromIntegral l) . putLazyByteString) extM
   Dat bs -> Right $ Verse "data" bs
   Chk n bs -> Right $ Verse n bs
-  Lst n ty cs -> Stanza n ty <$> mapM rap cs
+  Lst n ty cs -> Stanza n ty <$> mapM fromWav cs
