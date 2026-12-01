@@ -1,7 +1,8 @@
 -- | wav file format
-module Data.Wav (Wav(..), toWav, fromWav) where
+module Data.Wav (Wav(..), toWav, toRap) where
 
 import Control.Applicative
+import Control.Monad
 import Data.Binary
 import Data.Binary.Get
 import Data.Binary.Put
@@ -26,22 +27,35 @@ data Wav
 
 -- | decompile riff to wav
 toWav :: Rap -> Either String Wav
-toWav r = case r of
-  Stanza "RIFF" "WAVE" rs -> Wav <$> mapM toWav rs
-  Stanza n t rs -> Lst n t <$> mapM toWav rs
-  Verse "fmt " bs -> either (Left . ("getFmt: " ++) . show) (\(_,_,f) -> Right f) $
-    runGetOrFail getFmt bs
-  Verse "data" bs -> Right $ Dat bs
-  Verse v bs -> Right $ Chk v bs
+toWav = fmap Wav . mapM go <=< fromRiffWave
+  where
+    go r = case r of
+      Stanza "RIFF" "WAVE" _ -> Left "unexpected chunk: more than one RIFF WAVE"
+      Stanza n t rs -> Lst n t <$> mapM go rs
+      Verse "fmt " bs -> either (Left . ("getFmt: " ++) . show) (\(_,_,f) -> Right f) $
+        runGetOrFail getFmt bs
+      Verse "data" bs -> Right $ Dat bs
+      Verse v bs -> Right $ Chk v bs
+
+fromRiffWave :: Rap -> Either String [Rap]
+fromRiffWave (Stanza "RIFF" "WAVE" rs) = Right rs
+fromRiffWave r = Left $ "must begin with RIFF WAVE but got " ++ case r of
+  Stanza n ty _ -> n ++ " " ++ ty
+  Verse n _ -> n
 
 getFmt :: Get Wav
 getFmt =  Fmt <$> getWord16le <*> getWord16le <*> getWord32le <*> getWord32le
   <*> getWord16le <*> optional (getLazyByteString . fromIntegral =<< getWord16le)
 
 -- | compile wav to riff
-fromWav :: Wav -> Either String Rap
-fromWav c = case c of
-  Wav cs -> Stanza "RIFF" "WAVE" <$> mapM fromWav cs
+toRap :: Wav -> Either String Rap
+toRap c = case c of
+  Wav cs -> Stanza "RIFF" "WAVE" <$> mapM toRapChunk cs
+  _ -> Left "unexpected chunk: must begin with Wav"
+
+toRapChunk :: Wav -> Either String Rap
+toRapChunk w = case w of
+  Wav{} -> Left "unexpected chunk: only one Wav allowed"
   Fmt ccode nchans sr avgbs balign extM ->
     let l = maybe 0 BS.length extM
     in if l > fromIntegral (maxBound :: Word16)
@@ -55,4 +69,4 @@ fromWav c = case c of
            maybe mempty (mappend (putWord16le $ fromIntegral l) . putLazyByteString) extM
   Dat bs -> Right $ Verse "data" bs
   Chk n bs -> Right $ Verse n bs
-  Lst n ty cs -> Stanza n ty <$> mapM fromWav cs
+  Lst n ty cs -> Stanza n ty <$> mapM toRapChunk cs
