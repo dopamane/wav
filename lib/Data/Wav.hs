@@ -1,5 +1,5 @@
 -- | wav file format
-module Data.Wav (Wav(..), toWav, toRap) where
+module Data.Wav (Wav(..), Format(..), toWav, toRap) where
 
 import Control.Applicative
 import Data.Binary
@@ -14,46 +14,83 @@ import Data.Rap
 -- | wav language
 data Wav
   = Wav [Wav]
-  | Fmt
-      Word16 -- ^ compression code
-      Word16 -- ^ number of channels
-      Word32 -- ^ sample rate
-      Word32 -- ^ avg bytes per sec
-      Word16 -- ^ block align
-      Word16 -- ^ bits per sample
-      (Maybe ByteString) -- ^ extra format bytes
+  | Fmt Format
   | Aud [Double]
   | Chk String ByteString
   | Lst String String [Wav]
   deriving (Eq, Read, Show)
 
--- | decompile riff to wav
+data Format = Format{ccode :: Word16, nchans :: Word16, sampRate :: Word32
+  , avgBytesPerSec :: Word32, balign :: Word16, bitsPerSamp :: Word16
+  , extraFmt :: Maybe ByteString} deriving (Eq, Read, Show)
+
+instance Binary Format where
+  get = Format <$> getWord16le <*> getWord16le <*> getWord32le <*> getWord32le
+    <*> getWord16le <*> getWord16le
+    <*> optional (getLazyByteString . fromIntegral =<< getWord16le)
+
+  put (Format c n sr avgbs bali bps extM) = do
+    putWord16le c >> putWord16le n >> putWord32le sr >> putWord32le avgbs
+    putWord16le bali >> putWord16le bps
+    maybe mempty (mappend (putWord16le l) . putLazyByteString) extM
+    where
+      l = fromIntegral $ maybe 0 BS.length extM
+
+-- | decompile rap to wav
 toWav :: Rap -> Either String Wav
-toWav riff = do
-  w <- fmap Wav . mapM go =<< fromRiffWave riff
-  case findBitsPerSample w of
-    Just 16 -> unpackAudio w
-    _ -> Right w
-  where
-    go r = case r of
-      Stanza "RIFF" "WAVE" _ -> Left "unexpected chunk: more than one RIFF WAVE"
-      Stanza n t rs -> Lst n t <$> mapM go rs
-      Verse "fmt " bs -> either (Left . ("getFmt: " ++) . show) (\(_,_,f) -> Right f) $
-        runGetOrFail getFmt bs
-      Verse v bs -> Right $ Chk v bs
+toWav r = do
+  w <- decodeFormat =<< fromRiff (fromRap r)
+  case findFormat w of
+    Just Format{ccode=1, bitsPerSamp=16} -> decodeAudio w
+    Just  _ -> Right w
+    Nothing -> Left "toWav: no format found"
 
-unpackAudio :: Wav -> Either String Wav
-unpackAudio (Wav cs) = Wav <$> mapM unpackAudio cs
-unpackAudio (Chk "data" bs) = Aud <$> case runGetOrFail (many $ norm <$> getInt16le) bs of
-  Left  (_, _, e) -> Left e
-  Right (_, _, a) -> Right a
-unpackAudio w = Right w
+fromRap :: Rap -> Wav
+fromRap (Stanza n t s) = Lst n t $ fromRap <$> s
+fromRap (Verse n b) = Chk n b
 
-maxb :: Num a => a
-maxb = fromIntegral (maxBound :: Int16)
+fromRiff :: Wav -> Either String Wav
+fromRiff w = case w of
+  Lst "RIFF" "WAVE" cs -> Right $ Wav cs
+  _ -> Left "fromRiff: must begin with RIFF WAVE list"
 
-minb :: Num a => a
-minb = fromIntegral (minBound :: Int16)
+decodeFormat :: Wav -> Either String Wav
+decodeFormat w = case w of
+  Wav cs -> Wav <$> mapM decodeFormat cs
+  Chk "fmt " bs -> Fmt <$> case runGetOrFail get bs of
+    Left  (_, _, e) -> Left $ "decodeFormat: " ++ e
+    Right (_, _, f) -> Right f
+  _ -> Right w
+
+findFormat :: Wav -> Maybe Format
+findFormat w = case w of
+  Wav cs -> listToMaybe [f | Fmt f <- cs]
+  _ -> Nothing
+
+decodeAudio :: Wav -> Either String Wav
+decodeAudio w = case w of
+  Wav cs -> Wav <$> mapM decodeAudio cs
+  Chk "data" bs -> Aud <$> case runGetOrFail (many $ norm <$> getInt16le) bs of
+    Left  (_, _, e) -> Left $ "decodeAudio: " ++ e
+    Right (_, _, f) -> Right f
+  _ -> Right w
+
+-- | compile wav to riff
+toRap :: Wav -> Either String Rap
+toRap c = case c of
+  Wav cs -> Stanza "RIFF" "WAVE" <$> mapM toRiff cs
+  _ -> Left "toRap: must begin with RIFF WAVE"
+
+toRiff :: Wav -> Either String Rap
+toRiff w = case w of
+  Wav{} -> Left "toRiff: only one RIFF WAVE allowed"
+  Fmt f@Format{extraFmt=extM}
+    | maybe 0 BS.length extM > fromIntegral (maxBound :: Word16) ->
+      Left "toRiff: extra format length > Word16"
+    | otherwise -> Right $ Verse "fmt " $ runPut $ put f
+  Aud s -> Right $ Verse "data" $ runPut $ foldMap (putInt16le . denorm) s
+  Chk n bs -> Right $ Verse n bs
+  Lst n ty cs -> Stanza n ty <$> mapM toRiff cs
 
 norm :: Int16 -> Double
 norm i
@@ -67,43 +104,8 @@ denorm d
   | d < 0 = fromIntegral $ max (minb :: Integer) $ negate $ round (d * minb)
   | otherwise = 0
 
-fromRiffWave :: Rap -> Either String [Rap]
-fromRiffWave (Stanza "RIFF" "WAVE" rs) = Right rs
-fromRiffWave r = Left $ "must begin with RIFF WAVE but got " ++ case r of
-  Stanza n ty _ -> n ++ " " ++ ty
-  Verse n _ -> n
+maxb :: Num a => a
+maxb = fromIntegral (maxBound :: Int16)
 
-findBitsPerSample :: Wav -> Maybe Word16
-findBitsPerSample (Fmt _ _ _ _ _ bps _) = Just bps
-findBitsPerSample (Wav cs) = listToMaybe $ catMaybes $ findBitsPerSample <$> cs
-findBitsPerSample _ = Nothing
-
-getFmt :: Get Wav
-getFmt = Fmt <$> getWord16le <*> getWord16le <*> getWord32le <*> getWord32le
-  <*> getWord16le <*> getWord16le
-  <*> optional (getLazyByteString . fromIntegral =<< getWord16le)
-
--- | compile wav to riff
-toRap :: Wav -> Either String Rap
-toRap c = case c of
-  Wav cs -> Stanza "RIFF" "WAVE" <$> mapM toRapChunk cs
-  _ -> Left "unexpected chunk: must begin with Wav"
-
-toRapChunk :: Wav -> Either String Rap
-toRapChunk w = case w of
-  Wav{} -> Left "unexpected chunk: only one Wav allowed"
-  Fmt ccode nchans sr avgbs balign bps extM ->
-    let l = maybe 0 BS.length extM
-    in if l > fromIntegral (maxBound :: Word16)
-         then Left "extra format: length > Word16"
-         else Right $ Verse "fmt " $ runPut $ do
-           putWord16le ccode
-           putWord16le nchans
-           putWord32le sr
-           putWord32le avgbs
-           putWord16le balign
-           putWord16le bps
-           maybe mempty (mappend (putWord16le $ fromIntegral l) . putLazyByteString) extM
-  Aud s -> Right $ Verse "data" $ runPut $ foldMap (putInt16le . denorm) s
-  Chk n bs -> Right $ Verse n bs
-  Lst n ty cs -> Stanza n ty <$> mapM toRapChunk cs
+minb :: Num a => a
+minb = fromIntegral (minBound :: Int16)
