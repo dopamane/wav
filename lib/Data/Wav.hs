@@ -2,7 +2,6 @@
 module Data.Wav (Wav(..), toWav, toRap) where
 
 import Control.Applicative
-import Control.Monad
 import Data.Binary
 import Data.Binary.Get
 import Data.Binary.Put
@@ -32,9 +31,9 @@ data Wav
 toWav :: Rap -> Either String Wav
 toWav riff = do
   w <- fmap Wav . mapM go =<< fromRiffWave riff
-  return $ case findBitsPerSample w of
+  case findBitsPerSample w of
     Just 16 -> unpackAudio w
-    Nothing -> w
+    _ -> Right w
   where
     go r = case r of
       Stanza "RIFF" "WAVE" _ -> Left "unexpected chunk: more than one RIFF WAVE"
@@ -43,12 +42,12 @@ toWav riff = do
         runGetOrFail getFmt bs
       Verse v bs -> Right $ Chk v bs
 
-unpackAudio :: Wav -> Wav
-unpackAudio (Wav cs) = Wav $ unpackAudio <$> cs
-unpackAudio (Chk "data" bs) = Aud $ runGet (many $ norm <$> getInt16le) bs
-unpackAudio c@Chk{} = c
-unpackAudio a@Aud{} = a
-unpackAudio (Lst n t cs) = Lst n t $ unpackAudio <$> cs
+unpackAudio :: Wav -> Either String Wav
+unpackAudio (Wav cs) = Wav <$> mapM unpackAudio cs
+unpackAudio (Chk "data" bs) = Aud <$> case runGetOrFail (many $ norm <$> getInt16le) bs of
+  Left  (_, _, e) -> Left e
+  Right (_, _, a) -> Right a
+unpackAudio w = Right w
 
 maxb :: Num a => a
 maxb = fromIntegral (maxBound :: Int16)
