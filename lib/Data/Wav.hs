@@ -78,19 +78,24 @@ decodeAudio w = case w of
 -- | compile wav to riff
 toRap :: Wav -> Either String Rap
 toRap c = case c of
-  Wav cs -> Stanza "RIFF" "WAVE" <$> mapM toRiff cs
+  Wav cs -> Stanza "RIFF" "WAVE" <$> mapM (toRiff fmtM) cs
   _ -> Left "toRap: must begin with RIFF WAVE"
+  where
+    fmtM = findFormat c
 
-toRiff :: Wav -> Either String Rap
-toRiff w = case w of
+toRiff :: Maybe Format -> Wav -> Either String Rap
+toRiff fmtM w = case w of
   Wav{} -> Left "toRiff: only one RIFF WAVE allowed"
   Fmt f@Format{extraFmt=extM}
     | maybe 0 BS.length extM > fromIntegral (maxBound :: Word16) ->
       Left "toRiff: extra format length > Word16"
     | otherwise -> Right $ Verse "fmt " $ runPut $ put f
-  Aud s -> Right $ Verse "data" $ runPut $ foldMap (putInt16le . denorm) s
+  Aud s -> case fmtM of
+    Just Format{ccode=1, bitsPerSamp=16} ->
+      Right $ Verse "data" $ runPut $ foldMap (putInt16le . denorm) s
+    _ -> Left "toRiff: unsupported audio format"
   Chk n bs -> Right $ Verse n bs
-  Lst n ty cs -> Stanza n ty <$> mapM toRiff cs
+  Lst n ty cs -> Stanza n ty <$> mapM (toRiff fmtM) cs
 
 norm :: Int16 -> Double
 norm i
