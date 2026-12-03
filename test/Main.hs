@@ -1,3 +1,5 @@
+{-# LANGUAGE BinaryLiterals #-}
+{-# LANGUAGE NumericUnderscores #-}
 module Main (main) where
 
 import Data.Binary.Put
@@ -41,3 +43,7 @@ denormTest = testCaseSteps "denorm" $ \step -> do
   BS.unpack <$> denorm 8 [-1] @?= Right [0x00]
   BS.unpack <$> denorm 8 [0]  @?= Right [128]
   BS.unpack <$> denorm 8 [1]  @?= Right [0xFF]
+  step "16-bit"
+  denorm 16 [-1] @?= Right (runPut $ putInt16le minBound)
+  denorm 16 [0]  @?= Right (runPut $ putInt16le 0)
+  denorm 16 [1]  @?= Right (runPut $ putInt16le maxBound)
