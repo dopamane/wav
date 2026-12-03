@@ -8,7 +8,7 @@ import Test.Tasty
 import Test.Tasty.HUnit
 
 main :: IO ()
-main = defaultMain $ testGroup "Data.Wav" [toWavTest, toRapTest]
+main = defaultMain $ testGroup "Data.Wav" [toWavTest, toRapTest, denormTest]
 
 toWavTest :: TestTree
 toWavTest = testCaseSteps "toWav" $ \step -> do
@@ -34,3 +34,10 @@ basicRap = Stanza "RIFF" "WAVE"
 
 basicWav :: Wav
 basicWav = Wav [Fmt $ Format 1 1 44100 2 2 16 Nothing, Aud [0, 0]]
+
+denormTest :: TestTree
+denormTest = testCaseSteps "denorm" $ \step -> do
+  step "8-bit"
+  BS.unpack <$> denorm 8 [-1] @?= Right [0x00]
+  BS.unpack <$> denorm 8 [0]  @?= Right [128]
+  BS.unpack <$> denorm 8 [1]  @?= Right [0xFF]

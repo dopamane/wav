@@ -1,5 +1,5 @@
 -- | wav file format
-module Data.Wav (Wav(..), Format(..), toWav, toRap) where
+module Data.Wav (Wav(..), Format(..), toWav, toRap, denorm) where
 
 import Control.Applicative
 import Data.Binary
@@ -135,7 +135,7 @@ denorm bps
     bps' = fromIntegral bps
 
 denormU :: Word16 -> Double -> Integer
-denormU bps s = min (2 ^ (bps - 1) - 1) $ round $ s * 2 ^ (bps - 1) + 2 ^ (bps - 1)
+denormU bps s = min (2 ^ bps - 1) $ round $ s * 2 ^ (bps - 1) + 2 ^ (bps - 1)
 
 denormS :: Word16 -> Double -> Integer
 denormS bps s = min (2 ^ (bps - 1) - 1) $ round $ s * 2 ^ (bps - 1)
