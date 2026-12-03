@@ -29,8 +29,8 @@ basicRap = Stanza "RIFF" "WAVE"
       putWord32le 2 -- bytes per second
       putWord16le 2 -- block align
       putWord16le 16 -- bits per sample
-  , Verse "data" $ BS.replicate 2 0xFF
+  , Verse "data" $ BS.pack [0x00, 0x00, 0x00, 0x00]
   ]
 
 basicWav :: Wav
-basicWav = Wav [Fmt 1 1 44100 2 2 16 Nothing, Dat $ BS.replicate 2 0xFF]
+basicWav = Wav [Fmt $ Format 1 1 44100 2 2 16 Nothing, Aud [0, 0]]
