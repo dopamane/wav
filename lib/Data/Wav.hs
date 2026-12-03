@@ -5,6 +5,7 @@ import Control.Applicative
 import Data.Binary
 import Data.Binary.Get
 import Data.Binary.Put
+import Data.Bits
 import Data.ByteString.Lazy (ByteString)
 import qualified Data.ByteString.Lazy as BS
 import Data.Int
@@ -91,9 +92,10 @@ toRiff fmtM w = case w of
       Left "toRiff: extra format length > Word16"
     | otherwise -> Right $ Verse "fmt " $ runPut $ put f
   Aud s -> case fmtM of
-    Just Format{ccode=1, bitsPerSamp=16} ->
-      Right $ Verse "data" $ runPut $ foldMap (putInt16le . denorm) s
-    _ -> Left "toRiff: unsupported audio format"
+    Just Format{ccode=1, bitsPerSamp=bps} | bps == 16 ->
+      Verse "data" <$> denorm bps s
+    Just  _ -> Left "toRiff: unsupported audio format"
+    Nothing -> Left "toRiff: unknown audio format"
   Chk n bs -> Right $ Verse n bs
   Lst n ty cs -> Stanza n ty <$> mapM (toRiff fmtM) cs
 
@@ -103,14 +105,35 @@ norm i
   | i < 0 = max (-1) $ negate $ fromIntegral i / minb
   | otherwise = 0
 
-denorm :: Double -> Int16
-denorm d
-  | d > 0 = fromIntegral $ min (maxb :: Integer) $ round (d * maxb)
-  | d < 0 = fromIntegral $ max (minb :: Integer) $ negate $ round (d * minb)
-  | otherwise = 0
-
 maxb :: Num a => a
 maxb = fromIntegral (maxBound :: Int16)
 
 minb :: Num a => a
 minb = fromIntegral (minBound :: Int16)
+
+norm' :: Word16 -> ByteString -> [Double]
+norm' = undefined
+
+norm8 :: Word16 -> Integer -> Double
+norm8 bps s = (fromIntegral s - 2 ^ (bps - 1)) / 2 ^ (bps - 1)
+
+norm16 :: Word16 -> Integer -> Double
+norm16 bps s = fromIntegral s / 2 ^ (bps - 1)
+
+denorm :: Word16 -> [Double] -> Either String ByteString
+denorm bps
+  | bps >= 1 && bps <= 8 = Right .
+    runPut . foldMap (putWord8 . (`shiftL` (8 - bps')) . fromIntegral . denorm8 bps)
+  | bps >  8 && bps <= 16 = Right .
+    runPut . foldMap (putInt16le . (`shiftL` (16 - bps')) . fromIntegral . denorm16 bps)
+  | bps > 16 && bps <= 32 = Right .
+    runPut . foldMap (putInt32le . (`shiftL` (32 - bps')) . fromIntegral . denorm16 bps)
+  | otherwise = const $ Left $ "denorm: unsupported bits-per-sample " ++ show bps
+  where
+    bps' = fromIntegral bps
+
+denorm8 :: Word16 -> Double -> Integer
+denorm8 bps s = min (2 ^ (bps - 1) - 1) $ round $ s * 2 ^ (bps - 1) + 2 ^ (bps - 1)
+
+denorm16 :: Word16 -> Double -> Integer
+denorm16 bps s = min (2 ^ (bps - 1) - 1) $ round $ s * 2 ^ (bps - 1)
