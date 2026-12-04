@@ -111,14 +111,27 @@ maxb = fromIntegral (maxBound :: Int16)
 minb :: Num a => a
 minb = fromIntegral (minBound :: Int16)
 
-norm' :: Word16 -> ByteString -> [Double]
-norm' = undefined
+norm' :: Word16 -> ByteString -> Either String [Double]
+norm' bps
+  | bps >= 1 && bps <= 8  = (fmap . map) (normU bps . fromIntegral . (`shiftR` (8 - bps')))
+    . fromGet . runGetOrFail (many getWord8)
+  | bps >  8 && bps <= 16 = (fmap . map) (normS bps . fromIntegral . (`shiftR` (16 - bps')))
+    . fromGet . runGetOrFail (many getInt16le)
+  | bps > 16 && bps <= 24 = (fmap . map) (normS bps . fromIntegral . (`shiftR` (24 - bps')))
+    . fromGet . runGetOrFail (many getInt24le)
+  | bps > 24 && bps <= 32 = (fmap . map) (normS bps . fromIntegral . (`shiftR` (32 - bps')))
+    . fromGet . runGetOrFail (many getInt32le)
+  | otherwise = const $ Left $ "norm: unsupported bits-per-sample " ++ show bps
+  where
+    bps' = fromIntegral bps
+    fromGet (Left  (_, _, e)) = Left $ "norm: " ++ e
+    fromGet (Right (_, _, a)) = Right a
 
-norm8 :: Word16 -> Integer -> Double
-norm8 bps s = (fromIntegral s - 2 ^ (bps - 1)) / 2 ^ (bps - 1)
+normU :: Word16 -> Integer -> Double
+normU bps s = (fromIntegral s - 2 ^ (bps - 1)) / 2 ^ (bps - 1)
 
-norm16 :: Word16 -> Integer -> Double
-norm16 bps s = fromIntegral s / 2 ^ (bps - 1)
+normS :: Word16 -> Integer -> Double
+normS bps s = fromIntegral s / 2 ^ (bps - 1)
 
 denorm :: Word16 -> [Double] -> Either String ByteString
 denorm bps
@@ -142,3 +155,8 @@ denormS bps s = min (2 ^ (bps - 1) - 1) $ round $ s * 2 ^ (bps - 1)
 
 putInt24le :: Int32 -> Put
 putInt24le i32 = foldMap (putWord8 . fromIntegral) [i32, i32 `shiftR` 8, i32 `shiftR` 16]
+
+getInt24le :: Get Int32
+getInt24le = getWord8 >>= \a -> getWord8 >>= \b -> getWord8 >>= \c -> do
+  let i32 = fromIntegral a .|. fromIntegral b `shiftL` 8 .|. fromIntegral c `shiftL` 16
+  return $ i32 `shiftL` 8 `shiftR` 8
