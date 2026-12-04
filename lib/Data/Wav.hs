@@ -1,5 +1,5 @@
 -- | wav file format
-module Data.Wav (Wav(..), Format(..), toWav, toRap, denorm) where
+module Data.Wav (Wav(..), Format(..), toWav, toRap, denorm, norm) where
 
 import Control.Applicative
 import Data.Binary
@@ -71,9 +71,7 @@ findFormat w = case w of
 decodeAudio :: Wav -> Either String Wav
 decodeAudio w = case w of
   Wav cs -> Wav <$> mapM decodeAudio cs
-  Chk "data" bs -> Aud <$> case runGetOrFail (many $ norm <$> getInt16le) bs of
-    Left  (_, _, e) -> Left $ "decodeAudio: " ++ e
-    Right (_, _, f) -> Right f
+  Chk "data" bs -> Aud <$> norm 16 bs
   _ -> Right w
 
 -- | compile wav to riff
@@ -99,20 +97,8 @@ toRiff fmtM w = case w of
   Chk n bs -> Right $ Verse n bs
   Lst n ty cs -> Stanza n ty <$> mapM (toRiff fmtM) cs
 
-norm :: Int16 -> Double
-norm i
-  | i > 0 = min   1  $ fromIntegral i / maxb
-  | i < 0 = max (-1) $ negate $ fromIntegral i / minb
-  | otherwise = 0
-
-maxb :: Num a => a
-maxb = fromIntegral (maxBound :: Int16)
-
-minb :: Num a => a
-minb = fromIntegral (minBound :: Int16)
-
-norm' :: Word16 -> ByteString -> Either String [Double]
-norm' bps
+norm :: Word16 -> ByteString -> Either String [Double]
+norm bps
   | bps >= 1 && bps <= 8  = (fmap . map) (normU bps . fromIntegral . (`shiftR` (8 - bps')))
     . fromGet . runGetOrFail (many getWord8)
   | bps >  8 && bps <= 16 = (fmap . map) (normS bps . fromIntegral . (`shiftR` (16 - bps')))

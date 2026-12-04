@@ -10,7 +10,8 @@ import Test.Tasty
 import Test.Tasty.HUnit
 
 main :: IO ()
-main = defaultMain $ testGroup "Data.Wav" [toWavTest, toRapTest, denormTest]
+main = defaultMain $ testGroup "Data.Wav" [toWavTest, toRapTest, denormTest
+  , normTest]
 
 toWavTest :: TestTree
 toWavTest = testCaseSteps "toWav" $ \step -> do
@@ -64,3 +65,14 @@ denormTest = testCaseSteps "denorm" $ \step -> do
   denorm 32 [-1] @?= Right (runPut $ putInt32le minBound)
   denorm 32 [0]  @?= Right (runPut $ putInt32le 0)
   denorm 32 [1]  @?= Right (runPut $ putInt32le maxBound)
+
+normTest :: TestTree
+normTest = testCaseSteps "norm" $ \step -> do
+  step "8-bit"
+  norm 8 (BS.pack [0x00]) @?= Right [-1]
+  norm 8 (BS.pack [128])  @?= Right [0]
+  norm 8 (BS.pack [0xFF]) @?= Right [0.9921875]
+  step "16-bit"
+  norm 16 (runPut $ putInt16le minBound) @?= Right [-1]
+  norm 16 (runPut $ putInt16le 0)        @?= Right [0]
+  norm 16 (runPut $ putInt16le maxBound) @?= Right [0.999969482421875]
