@@ -39,6 +39,10 @@ basicWav = Wav [Fmt $ Format 1 1 44100 2 2 16 Nothing, Aud [0, 0]]
 
 denormTest :: TestTree
 denormTest = testCaseSteps "denorm" $ \step -> do
+  step "3-bit"
+  BS.unpack <$> denorm 3 [-1] @?= Right [0x00]
+  BS.unpack <$> denorm 3 [-0.5] @?= Right [0x40]
+  BS.unpack <$> denorm 3 [1] @?= Right [0xE0]
   step "8-bit"
   BS.unpack <$> denorm 8 [-1] @?= Right [0x00]
   BS.unpack <$> denorm 8 [0]  @?= Right [128]
