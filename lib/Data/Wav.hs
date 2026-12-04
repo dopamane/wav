@@ -42,7 +42,7 @@ toWav :: Rap -> Either String Wav
 toWav r = do
   w <- decodeFormat =<< fromRiff (fromRap r)
   case findFormat w of
-    Just Format{ccode=1, bitsPerSamp=16} -> decodeAudio w
+    Just Format{ccode=1, bitsPerSamp=bps} -> decodeAudio bps w
     Just  _ -> Right w
     Nothing -> Left "toWav: no format found"
 
@@ -68,10 +68,10 @@ findFormat w = case w of
   Wav cs -> listToMaybe [f | Fmt f <- cs]
   _ -> Nothing
 
-decodeAudio :: Wav -> Either String Wav
-decodeAudio w = case w of
-  Wav cs -> Wav <$> mapM decodeAudio cs
-  Chk "data" bs -> Aud <$> norm 16 bs
+decodeAudio :: Word16 -> Wav -> Either String Wav
+decodeAudio bps w = case w of
+  Wav cs -> Wav <$> mapM (decodeAudio bps) cs
+  Chk "data" bs -> Aud <$> norm bps bs
   _ -> Right w
 
 -- | compile wav to riff
