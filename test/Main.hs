@@ -47,3 +47,16 @@ denormTest = testCaseSteps "denorm" $ \step -> do
   denorm 16 [-1] @?= Right (runPut $ putInt16le minBound)
   denorm 16 [0]  @?= Right (runPut $ putInt16le 0)
   denorm 16 [1]  @?= Right (runPut $ putInt16le maxBound)
+  step "20-bit"
+  -- 0x12345 / (2^19 - 1)
+  BS.unpack <$> denorm 20 [0.1422214508] @?= Right [0x50, 0x34, 0x12]
+  BS.unpack <$> denorm 20 [-0.1422214508] @?= Right [0xB0, 0xCB, 0xED]
+  step "24-bit"
+  BS.unpack <$> denorm 24 [-1] @?= Right [0x00, 0x00, 0x80]
+  BS.unpack <$> denorm 24 [0]  @?= Right [0x00, 0x00, 0x00]
+  BS.unpack <$> denorm 24 [1]  @?= Right [0xFF, 0xFF, 0x7F]
+  BS.unpack <$> denorm 24 [1193046 / 8388608] @?= Right [0x56, 0x34, 0x12]
+  step "32-bit"
+  denorm 32 [-1] @?= Right (runPut $ putInt32le minBound)
+  denorm 32 [0]  @?= Right (runPut $ putInt32le 0)
+  denorm 32 [1]  @?= Right (runPut $ putInt32le maxBound)
