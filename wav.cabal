@@ -1,6 +1,6 @@
 cabal-version:      3.0
 name:               wav
-version:            0.1.0.0
+version:            0.2.0.0
 synopsis:           wav file format
 homepage:           https://github.com/dopamane/wav
 license:            MIT
