@@ -1,5 +1,4 @@
 {-# LANGUAGE BinaryLiterals #-}
-{-# LANGUAGE NumericUnderscores #-}
 module Main (main) where
 
 import Data.Binary.Put
@@ -68,6 +67,10 @@ denormTest = testCaseSteps "denorm" $ \step -> do
 
 normTest :: TestTree
 normTest = testCaseSteps "norm" $ \step -> do
+  step "3-bit"
+  norm 3 (BS.pack [0x00]) @?= Right [-1]
+  norm 3 (BS.pack [0x40]) @?= Right [-0.5]
+  norm 3 (BS.pack [0xE0]) @?= Right [0.75]
   step "8-bit"
   norm 8 (BS.pack [0x00]) @?= Right [-1]
   norm 8 (BS.pack [128])  @?= Right [0]
@@ -76,3 +79,16 @@ normTest = testCaseSteps "norm" $ \step -> do
   norm 16 (runPut $ putInt16le minBound) @?= Right [-1]
   norm 16 (runPut $ putInt16le 0)        @?= Right [0]
   norm 16 (runPut $ putInt16le maxBound) @?= Right [0.999969482421875]
+  step "20-bit"
+  -- 0x12345 / (2^19 - 1)
+  norm 20 (BS.pack [0x50, 0x32, 0x12]) @?= Right [0.14216041564941406]
+  norm 20 (BS.pack [0xB0, 0xCB, 0xED]) @?= Right [-0.14222145080566406]
+  step "24-bit"
+  norm 24 (BS.pack [0x00, 0x00, 0x80]) @?= Right [-1]
+  norm 24 (BS.pack [0x00, 0x00, 0x00]) @?= Right [0]
+  norm 24 (BS.pack [0xFF, 0xFF, 0x7F]) @?= Right [0.9999998807907104]
+  norm 24 (BS.pack [0x56, 0x34, 0x12]) @?= Right [1193046 / 8388608]
+  step "32-bit"
+  norm 32 (runPut $ putInt32le minBound) @?= Right [-1]
+  norm 32 (runPut $ putInt32le 0)        @?= Right [0]
+  norm 32 (runPut $ putInt32le maxBound) @?= Right [0.9999999995343387]
