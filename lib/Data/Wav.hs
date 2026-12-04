@@ -2,6 +2,7 @@
 module Data.Wav (Wav(..), Format(..), toWav, toRap, denorm, norm) where
 
 import Control.Applicative
+import Control.Monad
 import Data.Binary
 import Data.Binary.Get
 import Data.Binary.Put
@@ -25,6 +26,7 @@ data Format = Format{ccode :: Word16, nchans :: Word16, sampRate :: Word32
   , avgBytesPerSec :: Word32, balign :: Word16, bitsPerSamp :: Word16
   , extraFmt :: Maybe ByteString} deriving (Eq, Read, Show)
 
+-- | put 'extraFmt' byte length not checked
 instance Binary Format where
   get = Format <$> getWord16le <*> getWord16le <*> getWord32le <*> getWord32le
     <*> getWord16le <*> getWord16le
@@ -85,10 +87,10 @@ toRap c = case c of
 toRiff :: Maybe Format -> Wav -> Either String Rap
 toRiff fmtM w = case w of
   Wav{} -> Left "toRiff: only one RIFF WAVE allowed"
-  Fmt f@Format{extraFmt=extM}
-    | maybe 0 BS.length extM > fromIntegral (maxBound :: Word16) ->
+  Fmt f@Format{extraFmt=extM} -> do
+    when (BS.compareLength (fromMaybe mempty extM) (fromIntegral (maxBound :: Word16)) == GT) $
       Left "toRiff: extra format length > Word16"
-    | otherwise -> Right $ Verse "fmt " $ runPut $ put f
+    Right $ Verse "fmt " $ runPut $ put f
   Aud s -> case fmtM of
     Just Format{ccode=1, bitsPerSamp=bps} ->
       Verse "data" <$> denorm bps s
@@ -97,6 +99,7 @@ toRiff fmtM w = case w of
   Chk n bs -> Right $ Verse n bs
   Lst n ty cs -> Stanza n ty <$> mapM (toRiff fmtM) cs
 
+-- | normalize PCM
 norm :: Word16 -> ByteString -> Either String [Double]
 norm bps
   | bps >= 1 && bps <= 8  = (fmap . map) (normU bps . fromIntegral . (`shiftR` (8 - bps')))
@@ -119,6 +122,7 @@ normU bps s = (fromIntegral s - 2 ^ (bps - 1)) / 2 ^ (bps - 1)
 normS :: Word16 -> Integer -> Double
 normS bps s = fromIntegral s / 2 ^ (bps - 1)
 
+-- | denormalize PCM
 denorm :: Word16 -> [Double] -> Either String ByteString
 denorm bps
   | bps >= 1 && bps <= 8 = Right . runPut .
