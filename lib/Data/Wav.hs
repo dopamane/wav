@@ -9,6 +9,7 @@ import Data.Binary.Put
 import Data.Bits
 import Data.ByteString.Lazy (ByteString)
 import qualified Data.ByteString.Lazy as BS
+import Data.Foldable
 import Data.Int
 import Data.Maybe
 import Data.Rap
@@ -17,6 +18,8 @@ import Data.Rap
 data Wav
   = Wav [Wav]
   | Fmt Format
+  | -- | nchans, sampRate, bitsPerSamp
+    PCM Word16 Word32 Word16
   | Aud [Double]
   | Chk String ByteString
   | Lst String String [Wav]
@@ -44,7 +47,8 @@ toWav :: Rap -> Either String Wav
 toWav r = do
   w <- decodeFormat =<< fromRiff (fromRap r)
   case findFormat w of
-    Just Format{ccode=1, bitsPerSamp=bps} -> decodeAudio bps w
+    Just (Fmt Format{ccode=1, bitsPerSamp=bps}) -> decodeAudio bps w
+    Just (PCM _ _ bps) -> decodeAudio bps w
     Just  _ -> Right w
     Nothing -> Left "toWav: no format found"
 
@@ -60,15 +64,21 @@ fromRiff w = case w of
 decodeFormat :: Wav -> Either String Wav
 decodeFormat w = case w of
   Wav cs -> Wav <$> mapM decodeFormat cs
-  Chk "fmt " bs -> Fmt <$> case runGetOrFail get bs of
+  Chk "fmt " bs -> case runGetOrFail get bs of
     Left  (_, _, e) -> Left $ "decodeFormat: " ++ e
-    Right (_, _, f) -> Right f
+    Right (_, _, Format{ccode=1,nchans=chs,sampRate=sr,bitsPerSamp=bps}) ->
+      Right $ PCM chs sr bps
+    Right (_, _, f) -> Right $ Fmt f
   _ -> Right w
 
-findFormat :: Wav -> Maybe Format
+findFormat :: Wav -> Maybe Wav
 findFormat w = case w of
-  Wav cs -> listToMaybe [f | Fmt f <- cs]
+  Wav cs -> find isFormat cs
   _ -> Nothing
+  where
+    isFormat Fmt{} = True
+    isFormat PCM{} = True
+    isFormat _ = False
 
 decodeAudio :: Word16 -> Wav -> Either String Wav
 decodeAudio bps w = case w of
@@ -84,16 +94,21 @@ toRap c = case c of
   where
     fmtM = findFormat c
 
-toRiff :: Maybe Format -> Wav -> Either String Rap
+toRiff :: Maybe Wav -> Wav -> Either String Rap
 toRiff fmtM w = case w of
   Wav{} -> Left "toRiff: only one RIFF WAVE allowed"
   Fmt f@Format{extraFmt=extM} -> do
     when (BS.compareLength (fromMaybe mempty extM) (fromIntegral (maxBound :: Word16)) == GT) $
       Left "toRiff: extra format length > Word16"
     Right $ Verse "fmt " $ runPut $ put f
+  PCM chs sr bps ->
+    let l=bps`div`8
+    in Right $ Verse "fmt " $ runPut $ put Format{ccode=1,nchans=chs,sampRate=sr
+         ,avgBytesPerSec=fromIntegral chs*sr*fromIntegral l,balign=chs*l
+         ,bitsPerSamp=bps,extraFmt=Nothing}
   Aud s -> case fmtM of
-    Just Format{ccode=1, bitsPerSamp=bps} ->
-      Verse "data" <$> denorm bps s
+    Just (Fmt Format{ccode=1, bitsPerSamp=bps}) -> Verse "data" <$> denorm bps s
+    Just (PCM _ _ bps) -> Verse "data" <$> denorm bps s
     Just  _ -> Left "toRiff: unsupported audio format"
     Nothing -> Left "toRiff: unknown audio format"
   Chk n bs -> Right $ Verse n bs

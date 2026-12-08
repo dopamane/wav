@@ -14,28 +14,28 @@ main = defaultMain $ testGroup "Data.Wav" [toWavTest, toRapTest, denormTest
 
 toWavTest :: TestTree
 toWavTest = testCaseSteps "toWav" $ \step -> do
-  step "basic"
-  toWav basicRap @?= Right basicWav
+  step "PCM"
+  toWav pcmRap @?= Right pcmWav
 
 toRapTest :: TestTree
 toRapTest = testCaseSteps "toRap" $ \step -> do
-  step "basic"
-  toRap basicWav @?= Right basicRap
+  step "PCM"
+  toRap pcmWav @?= Right pcmRap
 
-basicRap :: Rap
-basicRap = Stanza "RIFF" "WAVE"
+pcmRap :: Rap
+pcmRap = Stanza "RIFF" "WAVE"
   [ Verse "fmt " $ runPut $ do
       putWord16le 1 -- PCM
       putWord16le 1 -- MONO
       putWord32le 44100 -- sample rate
-      putWord32le 2 -- bytes per second
+      putWord32le $ 44100*2 -- bytes per second
       putWord16le 2 -- block align
       putWord16le 16 -- bits per sample
   , Verse "data" $ BS.pack [0x00, 0x00, 0x00, 0x00]
   ]
 
-basicWav :: Wav
-basicWav = Wav [Fmt $ Format 1 1 44100 2 2 16 Nothing, Aud [0, 0]]
+pcmWav :: Wav
+pcmWav = Wav [PCM 1 44100 16, Aud [0, 0]]
 
 denormTest :: TestTree
 denormTest = testCaseSteps "denorm" $ \step -> do
