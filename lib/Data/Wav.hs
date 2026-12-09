@@ -26,7 +26,7 @@ data Wav
   deriving (Eq, Read, Show)
 
 data Format = Format{ccode :: Word16, nchans :: Word16, sampRate :: Word32
-  , avgBytesPerSec :: Word32, balign :: Word16, bitsPerSamp :: Word16
+  , byteRate :: Word32, balign :: Word16, bitsPerSamp :: Word16
   , extraFmt :: Maybe ByteString} deriving (Eq, Read, Show)
 
 -- | put 'extraFmt' byte length not checked
@@ -104,7 +104,7 @@ toRiff fmtM w = case w of
   PCM chs sr bps ->
     let l=bps`div`8
     in Right $ Verse "fmt " $ runPut $ put Format{ccode=1,nchans=chs,sampRate=sr
-         ,avgBytesPerSec=fromIntegral chs*sr*fromIntegral l,balign=chs*l
+         ,byteRate=fromIntegral chs*sr*fromIntegral l,balign=chs*l
          ,bitsPerSamp=bps,extraFmt=Nothing}
   Aud s -> case fmtM of
     Just (Fmt Format{ccode=1, bitsPerSamp=bps}) -> Verse "data" <$> denorm bps s
